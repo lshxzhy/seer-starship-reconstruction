@@ -127,10 +127,13 @@
       if(handTool!==deposit.tool)return {ok:false,message:'装备已改变，采集取消。'};
       fieldSamples.push(id);saveEquipment();return {ok:true,message:deposit.name+' × 1 已入包，可带到动力室交付。'};
     }
-    function deliverField(){
-      if(!atExchange())return false;
-      const resources=fieldResourceSummary(pack());if(!resources.value)return false;
-      fieldSold=[...fieldSamples];saveEquipment();notifyPlayer('采集物已签收，到账 '+resources.value+' 赛尔豆。');return true;
+    function deliverField(counts,expectedStock){
+      if(!atExchange())return {ok:false,notice:'请步行到动力室的能源兑换台前。'};
+      const receipt=planFieldDelivery(pack(),counts,expectedStock);if(!receipt.ok)return receipt;
+      fieldSold.push(...receipt.deposits);saveEquipment();
+      const items=[counts.ore?'黄晶矿 × '+counts.ore:'',counts.gas?'甲烷 × '+counts.gas:''].filter(Boolean).join('、');
+      const message='已签收 '+items+'，到账 '+receipt.reward+' 赛尔豆。';
+      notifyPlayer(message);return {ok:true,receipt,notice:message};
     }
     function atBench(){
       if(!active||currentRoomId!=='machine'||flight.mounted||jump.airborne)return false;

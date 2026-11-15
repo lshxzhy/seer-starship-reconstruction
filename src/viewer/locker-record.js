@@ -10,10 +10,24 @@ const FIELD_DEPOSITS=Object.freeze({
 });
 function fieldResourceSummary(pack){
   const unsold=(pack.fieldSamples||[]).filter(id=>!(pack.fieldSold||[]).includes(id));
-  return {ore:unsold.filter(id=>FIELD_DEPOSITS[id].tool==='drill').length,
+  return {stock:unsold.slice().sort().join('|'),
+    ore:unsold.filter(id=>FIELD_DEPOSITS[id].tool==='drill').length,
     gas:unsold.filter(id=>FIELD_DEPOSITS[id].tool==='gas').length,
     value:unsold.reduce((sum,id)=>sum+FIELD_DEPOSITS[id].value,0),
     credits:(pack.fieldSold||[]).reduce((sum,id)=>sum+FIELD_DEPOSITS[id].value,0)};
+}
+function planFieldDelivery(pack,counts,expectedStock){
+  const available=fieldResourceSummary(pack);
+  if(expectedStock!==available.stock)return {ok:false,notice:'库存已变更，请按当前可交数量重新选择。'};
+  if(!counts||!['ore','gas'].every(kind=>Number.isSafeInteger(counts[kind])&&counts[kind]>=0&&counts[kind]<=available[kind]))
+    return {ok:false,notice:'请选择库存范围内的交付数量。'};
+  if(counts.ore+counts.gas===0)return {ok:false,notice:'请先选择要交付的数量。'};
+  const remaining={...counts},deposits=[];
+  for(const id of pack.fieldSamples||[]){
+    const kind=FIELD_DEPOSITS[id].tool==='drill'?'ore':'gas';
+    if(!(pack.fieldSold||[]).includes(id)&&remaining[kind]>0){deposits.push(id);remaining[kind]--;}
+  }
+  return {ok:true,deposits,counts:{ore:counts.ore,gas:counts.gas},reward:deposits.reduce((sum,id)=>sum+FIELD_DEPOSITS[id].value,0)};
 }
 function normalizePilotPack(p){
   if(![1,2,3].includes(p?.version))return null;

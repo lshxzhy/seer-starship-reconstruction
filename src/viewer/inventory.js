@@ -1,6 +1,6 @@
   // This is the pilot's storage box. The scene owns the equipment and sample
   // counts; reopening a panel must never create a second glider or drill.
-  function createPilotInventory({container,getState,onUse}) {
+  function createPilotInventory({container,getState,onUse,onDeliverField}) {
     const items=[
       {id:'flyer',name:'奥飞滑翔翼',type:'单人座驾',
         note:'在开阔的甲板取出，靠近踏板登乘。着陆下机后可收回。'},
@@ -17,7 +17,7 @@
       {id:'sample',name:'训练矿样',type:'采集材料',
         note:'在机械室采样工位用钻头取下的矿物标本。'},
       {id:'resources',name:'星球采集物',type:'黄晶矿 · 甲烷',
-        note:'本期三个明确采集点各取一份标本，永久记录，重复点击不再发放。到动力室交付：黄晶矿每份20豆，甲烷每份100豆。'}
+        note:'本期三个明确采集点各取一份标本，永久记录，重复点击不再发放。到动力室按种类选择交付数量；未选的标本留在背包。黄晶矿每份20豆，甲烷每份100豆。'}
     ];
     const box=document.createElement('section');
     box.className='seer-inventory';
@@ -46,6 +46,10 @@
       .seer-inventory .inv-action{font:inherit;font-size:13px;min-height:36px;padding:5px 13px;background:#77d7cd;color:#10282e;border:1px solid #77d7cd;border-radius:5px;font-weight:bold}
       .seer-inventory .inv-action[data-inv-more]{background:transparent;color:#cee4e9;border-color:#52707d}
       .seer-inventory .inv-action:disabled{opacity:.5}
+      .seer-inventory .inv-quantities{display:grid;gap:6px;margin:.65em 0;font-size:13px}
+      .seer-inventory .inv-quantities label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      .seer-inventory .inv-quantities select{font:inherit;min-width:58px;min-height:36px;color:#e6f3f5;background:#162d3b;border:1px solid #52707d;border-radius:4px}
+      .seer-inventory .inv-result{font-size:13px;line-height:1.45;color:#e6f3f5}
       @container(max-width:380px){
         .seer-inventory .inv-layout{grid-template-columns:minmax(0,1fr) 110px;gap:8px}
         .seer-inventory .inv-rack{grid-template-columns:1fr;gap:4px}
@@ -59,7 +63,12 @@
     box.innerHTML=`<div class="inv-layout">
       <div><div class="inv-specimen"><img data-inv-image alt=""></div>
         <h3 class="inv-name" data-inv-name></h3><p class="inv-kind" data-inv-kind></p>
-        <p class="inv-note" data-inv-note></p><div class="inv-actions">
+        <p class="inv-note" data-inv-note></p>
+        <div class="inv-quantities" data-inv-quantities hidden>
+          <label>黄晶矿 · 20 豆/份<select data-inv-ore aria-label="黄晶矿交付数量"></select></label>
+          <label>甲烷 · 100 豆/份<select data-inv-gas aria-label="甲烷交付数量"></select></label>
+          <span data-inv-reward></span>
+        </div><p class="inv-result" data-inv-result role="status" hidden></p><div class="inv-actions">
           <button type="button" class="inv-action" data-inv-use></button>
           <button type="button" class="inv-action" data-inv-more>收回储存箱</button>
         </div></div>
@@ -72,6 +81,9 @@
     const note=box.querySelector('[data-inv-note]'),use=box.querySelector('[data-inv-use]');
     const stow=box.querySelector('[data-inv-more]'),rack=box.querySelector('.inv-rack');
     const wallet=box.querySelector('[data-inv-wallet]');
+    const quantities=box.querySelector('[data-inv-quantities]'),reward=box.querySelector('[data-inv-reward]');
+    const result=box.querySelector('[data-inv-result]');
+    const amounts={ore:box.querySelector('[data-inv-ore]'),gas:box.querySelector('[data-inv-gas]')};
 
     // Paint inventory illustrations once, at double resolution. Each small
     // rack slot and the larger selected preview share the same image.
@@ -178,11 +190,22 @@
       button.append(image,title,status);rack.append(button);
       slots.set(item.id,{button,image,status});
     }
-    let selected='flyer',last='';
+    let selected='flyer',last='',stockSeen=null,deliveryMessage='';
     function refresh(){
       if(box.hidden)return;
       const s=getState();
-      const visible={flyer:!s.onSurface,map:!!s.hasMap,drill:true,gas:true,dive:true,flame:true,sample:s.samples>0,resources:(s.fieldResources?.ore||s.fieldResources?.gas)>0};
+      const resources=s.fieldResources||{stock:'',ore:0,gas:0};
+      if(stockSeen!==resources.stock){
+        if(stockSeen!==null&&!deliveryMessage)deliveryMessage='库存已更新，请重新选择交付数量。';
+        stockSeen=resources.stock;
+        for(const kind of ['ore','gas']){
+          amounts[kind].replaceChildren(...Array.from({length:resources[kind]+1},(_,n)=>new Option(String(n),String(n))));
+          amounts[kind].value='0';
+        }
+      }
+      const counts={ore:Number(amounts.ore.value),gas:Number(amounts.gas.value)},chosen=counts.ore+counts.gas;
+      const expectedReward=counts.ore*20+counts.gas*100;
+      const visible={flyer:!s.onSurface,map:!!s.hasMap,drill:true,gas:true,dive:true,flame:true,sample:s.samples>0,resources:(resources.ore||resources.gas)>0||selected==='resources'};
       if(!visible[selected])selected=s.onSurface?'drill':'flyer';
       const summary={flyer:s.mounted?'驾驶中':s.flyerStored?'已收纳':s.nearFlyer?'停在身旁':'停在舰内',
         map:'随身',drill:!s.drillOwned?'机械室领取':s.drillEquipped?'已装备':'已收纳',
@@ -190,7 +213,7 @@
         dive:!s.fieldKitOwned?'机械室领取':s.divingSuit?'已穿戴':'已收纳',
         flame:!s.flameTool?'实验室领取':s.flameEquipped?'已装备':'已收纳',sample:'× '+(s.samples||0),
         resources:'黄晶矿 '+(s.fieldResources?.ore||0)+' · 甲烷 '+(s.fieldResources?.gas||0)};
-      const signature=JSON.stringify([visible,summary,selected,s.active,s.landing,s.credits,s.atExchange,s.onSurface]);
+      const signature=JSON.stringify([visible,summary,selected,s.active,s.landing,s.credits,s.atExchange,s.onSurface,counts,deliveryMessage,resources.stock]);
       if(last===signature)return;
       last=signature;
       wallet.textContent='赛尔豆余额　'+s.credits;
@@ -202,15 +225,19 @@
       const item=items.find(i=>i.id===selected),slot=slots.get(selected);
       preview.src=slot.image.src;name.textContent=item.name;
       kind.textContent=item.type+' · '+summary[selected];note.textContent=item.note;
+      quantities.hidden=selected!=='resources'||!s.atExchange;
+      for(const kind of ['ore','gas'])amounts[kind].disabled=!s.active||resources[kind]===0;
+      reward.textContent='本次 '+chosen+' 份，预计到账 '+expectedReward+' 赛尔豆';
+      result.hidden=selected!=='resources'||!deliveryMessage;result.textContent=deliveryMessage;
       const actions={flyer:s.landing?'正在着陆':s.mounted?'着陆下机':s.flyerStored?'取出滑翔翼':
         s.nearFlyer?'驾驶滑翔翼':'调到身旁',map:'打开导航图',
         drill:!s.drillOwned?'前往机械室领取':s.drillEquipped?'卸下钻头':'装备钻头',
         gas:!s.fieldKitOwned?'前往机械室领取':s.handTool==='gas'?'卸下收集器':'装备收集器',
         dive:!s.fieldKitOwned?'前往机械室领取':s.divingSuit?'收起潜水装':'穿戴潜水装',
         flame:!s.flameTool?'前往实验室领取':s.flameEquipped?'收起喷火器':'装备喷火器',
-        resources:s.atExchange?'交付采集物 · '+s.fieldResources.value+'豆':'前往动力室交付'};
+        resources:s.atExchange?'确认交付 · '+expectedReward+' 豆':'前往动力室交付'};
       use.hidden=false;use.textContent=selected==='sample'?'跟随路标交付':actions[selected]||'';
-      use.disabled=!s.active || (selected==='flyer'&&s.landing===true);
+      use.disabled=!s.active || (selected==='flyer'&&s.landing===true)||(selected==='resources'&&s.atExchange&&chosen===0);
       const fieldDestination=['drill','gas','dive','flame'].includes(selected);
       stow.hidden=fieldDestination?false:selected!=='flyer'||s.mounted||s.flyerStored;
       stow.textContent=fieldDestination?({drill:'前往草原黄晶矿',gas:'前往浅水甲烷泉',dive:'前往海洋浅水区',flame:'前往林间调查区'}[selected]):'收回储存箱';
@@ -219,15 +246,23 @@
     function click(e){
       const button=e.target.closest?.('button');
       if(!button || !box.contains(button)||button.disabled)return;
-      if(button.dataset.invItem)selected=button.dataset.invItem;
-      else if(button===use)onUse(selected==='sample'?'delivery':selected);
+      if(button.dataset.invItem){selected=button.dataset.invItem;deliveryMessage='';}
+      else if(button===use){
+        if(selected==='resources'&&getState().atExchange){
+          const receipt=onDeliverField({ore:Number(amounts.ore.value),gas:Number(amounts.gas.value)},stockSeen);
+          deliveryMessage=receipt.notice;
+          amounts.ore.value=amounts.gas.value='0';
+        }else onUse(selected==='sample'?'delivery':selected);
+      }
       else if(button===stow)onUse(selected==='flyer'?'stowFlyer':'field:'+selected);
       refresh();
     }
+    function change(e){if(Object.values(amounts).includes(e.target)){deliveryMessage='';refresh();}}
     box.addEventListener('click',click);
+    box.addEventListener('change',change);
     return {
-      open(){box.hidden=false;refresh();},refresh,
+      open(){stockSeen=null;deliveryMessage='';last='';box.hidden=false;refresh();},refresh,
       close(){box.hidden=true;},
-      dispose(){box.removeEventListener('click',click);box.remove();}
+      dispose(){box.removeEventListener('click',click);box.removeEventListener('change',change);box.remove();}
     };
   }

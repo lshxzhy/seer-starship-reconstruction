@@ -31,13 +31,13 @@
     root.querySelector('[data-twin-horizon]').addEventListener('click',()=>{
       close(false);onLookNorth();canvas.focus({preventScroll:true});
     });
-    const inventory=createPilotInventory({container:pages.get('bag'),getState,onUse:id=>{
+    const inventory=createPilotInventory({container:pages.get('bag'),getState,onDeliverField:boarding.deliverField,onUse:id=>{
       const s=getState();
       if(id.startsWith('field:')){close(false);fieldAccess.travel?.(id.slice(6));return;}
       if(id==='map'){open('map',null,!!s.onSurface);return;}
       if(['drill','gas','dive'].includes(id)&&!(id==='drill'?s.drillOwned:s.fieldKitOwned)){close(false);onTravel('machine');return;}
       if(id==='flame'&&!s.flameTool){close(false);onTravel('laboratory');return;}
-      if(id==='resources'){if(s.atExchange)boarding.deliverField();else {close(false);onTravel('power');}inventory.refresh();return;}
+      if(id==='resources'){close(false);onTravel('power');return;}
       if(['drill','gas','dive','flame'].includes(id)){boarding.useEquipment(id);inventory.refresh();requestFrame();return;}
       boarding.useItem(id);
       if(id==='flyer'||id==='stowFlyer'||id==='delivery')close();

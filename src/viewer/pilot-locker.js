@@ -29,7 +29,7 @@ function createVoyageStore(){
     }
   };
 }
-function openLocalPilotStore(onChange){
+function openLocalPilotStore(onChange,onSave=()=>{}){
   const key='seer.pilot.locker.v2',legacy='seer.pilot.locker.v1';
   let writes=Promise.resolve();
   function read(){
@@ -38,7 +38,9 @@ function openLocalPilotStore(onChange){
   function store(p){
     const merged=mergePilotPacks(read(),p);
     if(!merged)return;
-    try{localStorage.setItem(key,JSON.stringify(merged));}catch(_){return;}
+    try{localStorage.setItem(key,JSON.stringify(merged));}
+    catch(_){onSave(false);return;}
+    onSave(true);
     if(JSON.stringify(merged)!==JSON.stringify(normalizePilotPack(p)))onChange(merged);
   }
   function write(p){
@@ -52,16 +54,18 @@ function openLocalPilotStore(onChange){
 function createPilotLocker(onLoad){
   const portable=window.name==='seer-portable'&&parent!==window;
   let local=null;
+  const reportSave=ok=>window.dispatchEvent(new CustomEvent('seer-locker-save',{detail:{ok}}));
   function receive(e){
-    if(e.source===parent&&e.data?.type==='seer.locker.initial'){
+    if(e.source!==parent)return;
+    if(e.data?.type==='seer.locker.initial'){
       const p=normalizePilotPack(e.data.pack);if(p)onLoad(p);
-    }
+    }else if(e.data?.type==='seer.locker.saved'&&typeof e.data.ok==='boolean')reportSave(e.data.ok);
   }
   if(portable){
     window.addEventListener('message',receive);
     parent.postMessage({type:'seer.locker.read'},'*');
   }else if(!window.openai){
-    local=openLocalPilotStore(onLoad);
+    local=openLocalPilotStore(onLoad,reportSave);
     const saved=local.read();if(saved)onLoad(saved);
   }
   return {write(pack){

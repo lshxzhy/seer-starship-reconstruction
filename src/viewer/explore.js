@@ -39,6 +39,18 @@
   let stagedExpedition=null,parkedLanding=null,dockedVehicle=null;
   let spiritArchive=null;
   const recentSaves=[];
+  const lockerWarning=document.createElement('div');
+  lockerWarning.className='seer-locker-warning';lockerWarning.hidden=true;
+  lockerWarning.setAttribute('role','status');
+  stage.append(lockerWarning);
+  function showLockerSaveStatus(event){
+    if(typeof event.detail?.ok!=='boolean')return;
+    const failed=!event.detail.ok;
+    if(lockerWarning.hidden===!failed)return;
+    lockerWarning.hidden=!failed;
+    lockerWarning.textContent=failed?'背包进度未能保存到此浏览器。当前操作仍保留在本次游戏中，关闭或刷新页面可能丢失。':'';
+  }
+  window.addEventListener('seer-locker-save',showLockerSaveStatus);
   const voyageStore=window.openai?.setWidgetState?null:createVoyageStore();
   let archivedByronRecord=null;
   const parkedPlanetName=()=>parkedLanding?.vehicle?.phase==='landed'
@@ -458,6 +470,7 @@
     disposed=true;cancelAnimationFrame(frame);clearTimeout(wheelTimer);observer.disconnect();
     spiritTerminal.dispose();expedition.dispose();cockpit.dispose();boarding.dispose();
     window.removeEventListener('openai:set_globals',loadHostState);
+    window.removeEventListener('seer-locker-save',showLockerSaveStatus);lockerWarning.remove();
     const geometries=new Set(),materials=new Set(),textures=new Set();
     for(const tile of manufacturedTiles.values()){textures.add(tile.normal);textures.add(tile.roughness);}
     const collectMaterial=m=>{
